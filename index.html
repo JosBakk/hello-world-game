@@ -108,6 +108,32 @@
               </div>
             </div>
 
+            <div class="debug-controls">
+              <label for="debug-speed-input">TEST SPEED (M/S)</label>
+              <div class="debug-control-row">
+                <input
+                  id="debug-speed-input"
+                  type="number"
+                  inputmode="decimal"
+                  min="0"
+                  step="0.1"
+                  value="0"
+                  aria-describedby="debug-status"
+                />
+                <button
+                  class="debug-button"
+                  id="debug-button"
+                  type="button"
+                  aria-pressed="false"
+                >
+                  Use debug speed
+                </button>
+              </div>
+              <p class="debug-status" id="debug-status" aria-live="polite">
+                GPS speed is active.
+              </p>
+            </div>
+
             <button class="tracking-button" id="tracking-button" type="button">
               <svg viewBox="0 0 24 24" aria-hidden="true">
                 <path d="M12 21s7-6.1 7-12a7 7 0 1 0-14 0c0 5.9 7 12 7 12Z" />
