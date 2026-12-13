@@ -382,11 +382,32 @@ h1 {
   margin: -5px 0 15px;
 }
 
-.debug-controls label {
+.debug-controls label,
+.song-selection label {
   color: #aabbb0;
   font-family: "DM Mono", "Courier New", monospace;
   font-size: 8px;
   letter-spacing: 0.06em;
+}
+
+.song-selection {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.song-selection select {
+  width: 100%;
+  min-height: 38px;
+  padding: 0 9px;
+  border: 1px solid rgb(255 255 255 / 24%);
+  border-radius: 6px;
+  background: rgb(255 255 255 / 8%);
+  color: #f4f6ed;
+  color-scheme: dark;
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
 }
 
 .debug-control-row {
@@ -475,7 +496,8 @@ h1 {
 .tracking-button:focus-visible,
 .recenter-button:focus-visible,
 .debug-button:focus-visible,
-.debug-control-row input:focus-visible {
+.debug-control-row input:focus-visible,
+.song-selection select:focus-visible {
   outline: 3px solid var(--orange);
   outline-offset: 3px;
 }

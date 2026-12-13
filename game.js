@@ -3,6 +3,11 @@ const DEFAULT_MAP_VIEW = [20, 0];
 const DEFAULT_MAP_ZOOM = 2;
 const PACE_SECTION_SECONDS = 30;
 const PACE_SECTION_SPEED_LIMITS = [3, 6, 9, 12, 15];
+const PACE_SONG_SOURCES = {
+  "pace-builder": "media/Pace-Builder.mp3",
+  "fri-vei": "media/Fri-vei.mp3",
+  "full-stride": "media/Full-Stride.mp3",
+};
 
 const trackingButton = document.querySelector("#tracking-button");
 const trackingButtonLabel = document.querySelector("#tracking-button-label");
@@ -22,6 +27,7 @@ const paceState = document.querySelector("#pace-state");
 const debugSpeedInput = document.querySelector("#debug-speed-input");
 const debugButton = document.querySelector("#debug-button");
 const debugStatus = document.querySelector("#debug-status");
+const paceSongSelect = document.querySelector("#pace-song-select");
 const appVersion = document.querySelector("#app-version");
 const paceAudio = new Audio("media/Pace-Builder.mp3");
 
@@ -97,6 +103,32 @@ function startPaceAudio() {
     paceAudioUnavailable = true;
     updatePaceState();
   });
+}
+
+function changePaceSong() {
+  const songSource = PACE_SONG_SOURCES[paceSongSelect.value];
+  if (!songSource) {
+    paceAudioUnavailable = true;
+    updatePaceState();
+    console.error(`Unknown motivating song: ${paceSongSelect.value}`);
+    return;
+  }
+
+  const shouldResumePlayback = pacePlaybackActive;
+  paceAudio.pause();
+  paceAudioUnavailable = false;
+  paceAudio.src = songSource;
+  paceAudio.load();
+  paceAudio.currentTime = shouldResumePlayback
+    ? currentPaceSection * PACE_SECTION_SECONDS
+    : 0;
+  updatePaceState();
+  if (shouldResumePlayback) {
+    paceAudio.play().catch(() => {
+      paceAudioUnavailable = true;
+      updatePaceState();
+    });
+  }
 }
 
 function setStatus(label, state = "") {
@@ -426,6 +458,7 @@ debugButton.addEventListener("click", toggleDebugMode);
 debugSpeedInput.addEventListener("input", () => {
   if (debugModeActive) applyDebugSpeed();
 });
+paceSongSelect.addEventListener("change", changePaceSong);
 
 recenterButton.addEventListener("click", () => {
   if (map && currentLatLng)
