@@ -18,6 +18,9 @@ const speedDisplay = document.querySelector("#speed-value");
 const gaugeRing = document.querySelector("#gauge-ring");
 const recenterButton = document.querySelector("#recenter-button");
 const paceState = document.querySelector("#pace-state");
+const debugSpeedInput = document.querySelector("#debug-speed-input");
+const debugButton = document.querySelector("#debug-button");
+const debugStatus = document.querySelector("#debug-status");
 const paceAudio = new Audio("media/Pace-Builder.mp3");
 
 let map;
@@ -30,6 +33,8 @@ let currentLatLng = null;
 let currentPaceSection = 0;
 let pacePlaybackActive = false;
 let paceAudioUnavailable = false;
+let debugModeActive = false;
+let lastGpsSpeedMetersPerSecond = null;
 
 paceAudio.preload = "auto";
 paceAudio.addEventListener("timeupdate", () => {
@@ -136,22 +141,48 @@ function getSpeedMetersPerSecond(position) {
   return distance / elapsedSeconds;
 }
 
-function updateSpeed(speedMetersPerSecond) {
+function updateSpeed(speedMetersPerSecond, smooth = true) {
   if (!Number.isFinite(speedMetersPerSecond)) {
     speedDisplay.textContent = "--";
     gaugeRing.style.setProperty("--speed-progress", "0deg");
     return;
   }
 
-  smoothedSpeed =
-    smoothedSpeed === null
+  smoothedSpeed = smooth
+    ? smoothedSpeed === null
       ? speedMetersPerSecond
-      : smoothedSpeed * 0.65 + speedMetersPerSecond * 0.35;
+      : smoothedSpeed * 0.65 + speedMetersPerSecond * 0.35
+    : speedMetersPerSecond;
   const speedKmh = Math.round(smoothedSpeed * 3.6);
   const progress = Math.min(speedKmh / MAX_GAUGE_SPEED, 1) * 280;
   speedDisplay.textContent = String(speedKmh);
   gaugeRing.style.setProperty("--speed-progress", `${progress}deg`);
   updatePaceSection(smoothedSpeed * 3.6);
+}
+
+function getDebugSpeedMetersPerSecond() {
+  const speed = debugSpeedInput.valueAsNumber;
+  return Number.isFinite(speed) && speed >= 0 ? speed : null;
+}
+
+function applyDebugSpeed() {
+  const speed = getDebugSpeedMetersPerSecond();
+  if (speed === null) {
+    updateSpeed(null);
+    debugStatus.textContent = "Enter a valid speed of 0 or greater.";
+    return;
+  }
+
+  updateSpeed(speed, false);
+  debugStatus.textContent = `Debug speed active: ${speed.toFixed(1)} m/s`;
+}
+
+function stopPaceAudio() {
+  pacePlaybackActive = false;
+  paceAudio.pause();
+  paceAudio.currentTime = 0;
+  currentPaceSection = 0;
+  updatePaceState();
 }
 
 function onPosition(position) {
@@ -200,8 +231,12 @@ function onPosition(position) {
     },
   );
 
-  const speedMetersPerSecond = getSpeedMetersPerSecond(position);
-  updateSpeed(speedMetersPerSecond);
+  lastGpsSpeedMetersPerSecond = getSpeedMetersPerSecond(position);
+  if (debugModeActive) {
+    applyDebugSpeed();
+  } else {
+    updateSpeed(lastGpsSpeedMetersPerSecond);
+  }
   previousFix = { coords, timestamp: position.timestamp };
   locationState.textContent = `GPS fix received with ${Math.round(coords.accuracy)} m accuracy.`;
   setStatus("GPS LOCKED", "is-live");
@@ -218,15 +253,16 @@ function stopTracking({
 
   trackingButtonLabel.textContent = "Start tracking";
   trackingButton.classList.remove("is-stop");
-  speedDisplay.textContent = "--";
-  gaugeRing.style.setProperty("--speed-progress", "0deg");
-  pacePlaybackActive = false;
-  paceAudio.pause();
-  paceAudio.currentTime = 0;
+  lastGpsSpeedMetersPerSecond = null;
   smoothedSpeed = null;
   previousFix = null;
-  currentPaceSection = 0;
-  updatePaceState();
+  if (debugModeActive) {
+    applyDebugSpeed();
+  } else {
+    speedDisplay.textContent = "--";
+    gaugeRing.style.setProperty("--speed-progress", "0deg");
+    stopPaceAudio();
+  }
   locationState.textContent = message;
   setStatus(status);
   setMapMessage(
@@ -276,7 +312,8 @@ function startTracking() {
   trackingButtonLabel.textContent = "Stop tracking";
   trackingButton.classList.add("is-stop");
   locationState.textContent = "Waiting for a GPS fix…";
-  startPaceAudio();
+  lastGpsSpeedMetersPerSecond = null;
+  if (!pacePlaybackActive) startPaceAudio();
   setStatus("SEARCHING FOR GPS", "is-searching");
   setMapMessage("Waiting for a GPS signal…");
   watchId = navigator.geolocation.watchPosition(onPosition, onLocationError, {
@@ -307,12 +344,48 @@ function initializeMap() {
   requestAnimationFrame(() => map.invalidateSize());
 }
 
+function toggleDebugMode() {
+  if (debugModeActive) {
+    debugModeActive = false;
+    debugButton.textContent = "Use debug speed";
+    debugButton.setAttribute("aria-pressed", "false");
+    debugStatus.textContent = "GPS speed is active.";
+    if (watchId !== null) {
+      smoothedSpeed = null;
+      updateSpeed(lastGpsSpeedMetersPerSecond);
+    } else {
+      speedDisplay.textContent = "--";
+      gaugeRing.style.setProperty("--speed-progress", "0deg");
+      smoothedSpeed = null;
+      stopPaceAudio();
+    }
+    return;
+  }
+
+  if (getDebugSpeedMetersPerSecond() === null) {
+    debugStatus.textContent = "Enter a valid speed of 0 or greater.";
+    debugSpeedInput.focus();
+    return;
+  }
+
+  debugModeActive = true;
+  debugButton.textContent = "Use GPS speed";
+  debugButton.setAttribute("aria-pressed", "true");
+  if (!pacePlaybackActive) startPaceAudio();
+  applyDebugSpeed();
+}
+
 trackingButton.addEventListener("click", () => {
   if (watchId !== null) {
     stopTracking();
     return;
   }
   startTracking();
+});
+
+debugButton.addEventListener("click", toggleDebugMode);
+debugSpeedInput.addEventListener("input", () => {
+  if (debugModeActive) applyDebugSpeed();
 });
 
 recenterButton.addEventListener("click", () => {
