@@ -28,6 +28,7 @@ let previousFix = null;
 let smoothedSpeed = null;
 let currentLatLng = null;
 let currentPaceSection = 0;
+let pacePlaybackActive = false;
 let paceAudioUnavailable = false;
 
 paceAudio.preload = "auto";
@@ -39,24 +40,35 @@ paceAudio.addEventListener("timeupdate", () => {
 });
 paceAudio.addEventListener("error", () => {
   paceAudioUnavailable = true;
-  paceState.textContent = "AUDIO UNAVAILABLE";
+  updatePaceState();
 });
 
-function setPaceSection(sectionIndex) {
-  if (sectionIndex === currentPaceSection) return;
-
-  currentPaceSection = sectionIndex;
-  paceAudio.currentTime = sectionIndex * PACE_SECTION_SECONDS;
-  if (!paceAudioUnavailable) {
-    const lowerLimit = sectionIndex === 0
-      ? "0"
-      : String(PACE_SECTION_SPEED_LIMITS[sectionIndex - 1]);
-    const upperLimit = PACE_SECTION_SPEED_LIMITS[sectionIndex];
-    const speedRange = upperLimit
-      ? `${lowerLimit}–${upperLimit} KM/H`
-      : `${lowerLimit}+ KM/H`;
-    paceState.textContent = `SECTION ${sectionIndex + 1} · ${speedRange}`;
+function updatePaceState() {
+  if (paceAudioUnavailable) {
+    paceState.textContent = "AUDIO UNAVAILABLE";
+    return;
   }
+  if (!pacePlaybackActive) {
+    paceState.textContent = "PAUSED · SECTION 1";
+    return;
+  }
+
+  const lowerLimit = currentPaceSection === 0
+    ? "0"
+    : String(PACE_SECTION_SPEED_LIMITS[currentPaceSection - 1]);
+  const upperLimit = PACE_SECTION_SPEED_LIMITS[currentPaceSection];
+  const speedRange = upperLimit
+    ? `${lowerLimit}–${upperLimit} KM/H`
+    : `${lowerLimit}+ KM/H`;
+  paceState.textContent = `SECTION ${currentPaceSection + 1} · ${speedRange}`;
+}
+
+function setPaceSection(sectionIndex) {
+  if (sectionIndex !== currentPaceSection) {
+    currentPaceSection = sectionIndex;
+    paceAudio.currentTime = sectionIndex * PACE_SECTION_SECONDS;
+  }
+  updatePaceState();
 }
 
 function updatePaceSection(speedKmh) {
@@ -70,12 +82,13 @@ function updatePaceSection(speedKmh) {
 
 function startPaceAudio() {
   paceAudioUnavailable = false;
+  pacePlaybackActive = true;
   currentPaceSection = 0;
   paceAudio.currentTime = 0;
-  paceState.textContent = "SECTION 1 · 0–3 KM/H";
+  updatePaceState();
   paceAudio.play().catch(() => {
     paceAudioUnavailable = true;
-    paceState.textContent = "AUDIO UNAVAILABLE";
+    updatePaceState();
   });
 }
 
@@ -207,14 +220,13 @@ function stopTracking({
   trackingButton.classList.remove("is-stop");
   speedDisplay.textContent = "--";
   gaugeRing.style.setProperty("--speed-progress", "0deg");
+  pacePlaybackActive = false;
   paceAudio.pause();
   paceAudio.currentTime = 0;
   smoothedSpeed = null;
   previousFix = null;
   currentPaceSection = 0;
-  paceState.textContent = paceAudioUnavailable
-    ? "AUDIO UNAVAILABLE"
-    : "PAUSED · SECTION 1";
+  updatePaceState();
   locationState.textContent = message;
   setStatus(status);
   setMapMessage(
