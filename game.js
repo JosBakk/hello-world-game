@@ -1,133 +1,252 @@
-const ROUND_SECONDS = 20;
+const MAX_GAUGE_SPEED = 160;
+const DEFAULT_MAP_VIEW = [20, 0];
+const DEFAULT_MAP_ZOOM = 2;
 
-const target = document.querySelector("#target");
-const targetCopy = document.querySelector("#target-copy");
-const playfield = document.querySelector("#playfield");
-const scoreDisplay = document.querySelector("#score");
-const timeDisplay = document.querySelector("#time");
-const bestDisplay = document.querySelector("#best");
-const fieldMessage = document.querySelector("#field-message");
-const soundToggle = document.querySelector("#sound-toggle");
+const trackingButton = document.querySelector("#tracking-button");
+const trackingButtonLabel = document.querySelector("#tracking-button-label");
+const trackingStatus = document.querySelector(".tracking-status");
+const statusLabel = document.querySelector("#status-label");
+const locationState = document.querySelector("#location-state");
+const mapMessage = document.querySelector("#map-message");
+const mapMessageText = document.querySelector("#map-message-text");
+const coordinatesDisplay = document.querySelector("#coordinates");
+const accuracyDisplay = document.querySelector("#accuracy-value");
+const fixTimeDisplay = document.querySelector("#fix-time");
+const speedDisplay = document.querySelector("#speed-value");
+const gaugeRing = document.querySelector("#gauge-ring");
+const recenterButton = document.querySelector("#recenter-button");
 
-let score = 0;
-let secondsLeft = ROUND_SECONDS;
-let timerId = null;
-let isPlaying = false;
-let soundEnabled = false;
-let audioContext = null;
+let map;
+let locationMarker;
+let accuracyCircle;
+let watchId = null;
+let previousFix = null;
+let smoothedSpeed = null;
+let currentLatLng = null;
 
-const bestScore = Number(localStorage.getItem("hello-world-best") || 0);
-bestDisplay.textContent = String(bestScore).padStart(2, "0");
-
-function updateScore() {
-  scoreDisplay.textContent = String(score).padStart(2, "0");
+function setStatus(label, state = "") {
+  statusLabel.textContent = label;
+  trackingStatus.className = `tracking-status ${state}`.trim();
 }
 
-function moveTarget() {
-  const fieldBounds = playfield.getBoundingClientRect();
-  const targetBounds = target.getBoundingClientRect();
-  const halfWidth = targetBounds.width / 2 + 12;
-  const halfHeight = targetBounds.height / 2 + 30;
-  const x =
-    halfWidth + Math.random() * Math.max(0, fieldBounds.width - halfWidth * 2);
-  const y =
-    halfHeight +
-    Math.random() * Math.max(0, fieldBounds.height - halfHeight * 2);
-
-  target.style.left = `${x}px`;
-  target.style.top = `${y}px`;
+function setMapMessage(message, visible = true) {
+  mapMessageText.textContent = message;
+  mapMessage.classList.toggle("is-hidden", !visible);
 }
 
-function playTone(frequency = 540, duration = 0.09) {
-  if (!soundEnabled) return;
-
-  audioContext ??= new AudioContext();
-  const oscillator = audioContext.createOscillator();
-  const gain = audioContext.createGain();
-  oscillator.type = "sine";
-  oscillator.frequency.value = frequency;
-  gain.gain.setValueAtTime(0.08, audioContext.currentTime);
-  gain.gain.exponentialRampToValueAtTime(
-    0.001,
-    audioContext.currentTime + duration,
-  );
-  oscillator.connect(gain);
-  gain.connect(audioContext.destination);
-  oscillator.start();
-  oscillator.stop(audioContext.currentTime + duration);
+function formatAccuracy(meters) {
+  if (!Number.isFinite(meters)) return "--";
+  return meters >= 1000
+    ? `± ${(meters / 1000).toFixed(1)} km`
+    : `± ${Math.round(meters)} m`;
 }
 
-function finishRound() {
-  clearInterval(timerId);
-  timerId = null;
-  isPlaying = false;
-  target.classList.remove("is-playing");
-  target.classList.add("is-ready");
-  target.setAttribute("aria-label", "Play again");
-  targetCopy.innerHTML = "Play<br />again";
-  fieldMessage.textContent = `Time! You said hello ${score} ${score === 1 ? "time" : "times"}.`;
-
-  const currentBest = Number(localStorage.getItem("hello-world-best") || 0);
-  if (score > currentBest) {
-    localStorage.setItem("hello-world-best", String(score));
-    bestDisplay.textContent = String(score).padStart(2, "0");
-    fieldMessage.textContent += " New best!";
-  }
-
-  playTone(330, 0.22);
+function haversineDistance(first, second) {
+  const radians = (degrees) => (degrees * Math.PI) / 180;
+  const latitudeDifference = radians(second.latitude - first.latitude);
+  const longitudeDifference = radians(second.longitude - first.longitude);
+  const firstLatitude = radians(first.latitude);
+  const secondLatitude = radians(second.latitude);
+  const value =
+    Math.sin(latitudeDifference / 2) ** 2 +
+    Math.cos(firstLatitude) *
+      Math.cos(secondLatitude) *
+      Math.sin(longitudeDifference / 2) ** 2;
+  return 6371000 * 2 * Math.atan2(Math.sqrt(value), Math.sqrt(1 - value));
 }
 
-function startRound() {
-  score = 0;
-  secondsLeft = ROUND_SECONDS;
-  isPlaying = true;
-  updateScore();
-  timeDisplay.textContent = String(secondsLeft);
-  target.classList.remove("is-ready");
-  target.classList.add("is-playing");
-  target.setAttribute("aria-label", "Tap the Hello bubble");
-  targetCopy.innerHTML = "Hello,<br />World!";
-  fieldMessage.textContent = "Go go go!";
-  moveTarget();
+function getSpeedMetersPerSecond(position) {
+  const { coords, timestamp } = position;
+  if (Number.isFinite(coords.speed) && coords.speed >= 0) return coords.speed;
 
-  timerId = setInterval(() => {
-    secondsLeft -= 1;
-    timeDisplay.textContent = String(secondsLeft);
-    if (secondsLeft <= 0) finishRound();
-  }, 1000);
+  if (!previousFix || coords.accuracy > 100) return null;
+  const elapsedSeconds = (timestamp - previousFix.timestamp) / 1000;
+  if (elapsedSeconds < 1) return null;
+
+  const distance = haversineDistance(previousFix.coords, coords);
+  if (distance < Math.max(2, coords.accuracy * 0.08)) return 0;
+  return distance / elapsedSeconds;
 }
 
-target.addEventListener("click", () => {
-  if (!isPlaying) {
-    startRound();
+function updateSpeed(speedMetersPerSecond) {
+  if (!Number.isFinite(speedMetersPerSecond)) {
+    speedDisplay.textContent = "--";
+    gaugeRing.style.setProperty("--speed-progress", "0deg");
     return;
   }
 
-  score += 1;
-  updateScore();
-  target.classList.remove("is-hit");
-  void target.offsetWidth;
-  target.classList.add("is-hit");
-  moveTarget();
-  playTone(480 + Math.min(score, 12) * 28);
-});
+  smoothedSpeed =
+    smoothedSpeed === null
+      ? speedMetersPerSecond
+      : smoothedSpeed * 0.65 + speedMetersPerSecond * 0.35;
+  const speedKmh = Math.round(smoothedSpeed * 3.6);
+  const progress = Math.min(speedKmh / MAX_GAUGE_SPEED, 1) * 280;
+  speedDisplay.textContent = String(speedKmh);
+  gaugeRing.style.setProperty("--speed-progress", `${progress}deg`);
+}
 
-target.addEventListener("animationend", (event) => {
-  if (event.animationName === "target-pop")
-    target.classList.remove("is-playing");
-});
+function onPosition(position) {
+  const { coords } = position;
+  const latLng = [coords.latitude, coords.longitude];
+  currentLatLng = latLng;
+  recenterButton.disabled = false;
 
-soundToggle.addEventListener("click", () => {
-  soundEnabled = !soundEnabled;
-  soundToggle.setAttribute("aria-pressed", String(soundEnabled));
-  soundToggle.setAttribute(
-    "aria-label",
-    soundEnabled ? "Turn sound off" : "Turn sound on",
+  if (!map) {
+    setMapMessage("Map unavailable. Check your internet connection.");
+  } else {
+    if (!locationMarker) {
+      locationMarker = L.circleMarker(latLng, {
+        radius: 8,
+        color: "#ffffff",
+        weight: 3,
+        fillColor: "#e58458",
+        fillOpacity: 1,
+      }).addTo(map);
+      accuracyCircle = L.circle(latLng, {
+        radius: coords.accuracy,
+        color: "#e58458",
+        weight: 1,
+        fillColor: "#e58458",
+        fillOpacity: 0.12,
+      }).addTo(map);
+      map.setView(latLng, 16, { animate: true });
+    } else {
+      locationMarker.setLatLng(latLng);
+      accuracyCircle.setLatLng(latLng).setRadius(coords.accuracy);
+      if (!map.getBounds().pad(-0.2).contains(latLng)) {
+        map.panTo(latLng, { animate: true });
+      }
+    }
+    setMapMessage("", false);
+  }
+
+  coordinatesDisplay.textContent = `${coords.latitude.toFixed(5)}, ${coords.longitude.toFixed(5)}`;
+  accuracyDisplay.textContent = formatAccuracy(coords.accuracy);
+  fixTimeDisplay.textContent = new Date(position.timestamp).toLocaleTimeString(
+    [],
+    {
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+    },
   );
-  soundToggle.title = soundEnabled ? "Turn sound off" : "Turn sound on";
-  if (soundEnabled) playTone(600, 0.12);
+
+  const speedMetersPerSecond = getSpeedMetersPerSecond(position);
+  updateSpeed(speedMetersPerSecond);
+  previousFix = { coords, timestamp: position.timestamp };
+  locationState.textContent = `GPS fix received with ${Math.round(coords.accuracy)} m accuracy.`;
+  setStatus("GPS LOCKED", "is-live");
+}
+
+function stopTracking({
+  message = "Tracking paused.",
+  status = "LOCATION PAUSED",
+} = {}) {
+  if (watchId !== null) {
+    navigator.geolocation.clearWatch(watchId);
+    watchId = null;
+  }
+
+  trackingButtonLabel.textContent = "Start tracking";
+  trackingButton.classList.remove("is-stop");
+  speedDisplay.textContent = "--";
+  gaugeRing.style.setProperty("--speed-progress", "0deg");
+  smoothedSpeed = null;
+  previousFix = null;
+  locationState.textContent = message;
+  setStatus(status);
+  setMapMessage(
+    currentLatLng
+      ? "Tracking paused. Last position remains on the map."
+      : message,
+  );
+}
+
+function onLocationError(error) {
+  const messages = {
+    1: "Location permission was denied. Allow access in your browser settings.",
+    2: "GPS signal is unavailable. Try again in a clearer area.",
+    3: "GPS signal timed out. Try again.",
+  };
+  const message =
+    messages[error.code] || "Could not get your location. Try again.";
+  stopTracking({
+    message,
+    status: error.code === 1 ? "LOCATION BLOCKED" : "GPS UNAVAILABLE",
+  });
+  setStatus(
+    error.code === 1 ? "LOCATION BLOCKED" : "GPS UNAVAILABLE",
+    "is-error",
+  );
+}
+
+function startTracking() {
+  if (!window.isSecureContext) {
+    stopTracking({
+      message: "Device location requires a secure HTTPS connection.",
+      status: "HTTPS REQUIRED",
+    });
+    setStatus("HTTPS REQUIRED", "is-error");
+    return;
+  }
+
+  if (!navigator.geolocation) {
+    stopTracking({
+      message: "This browser does not support device location.",
+      status: "LOCATION UNSUPPORTED",
+    });
+    setStatus("LOCATION UNSUPPORTED", "is-error");
+    return;
+  }
+
+  trackingButtonLabel.textContent = "Stop tracking";
+  trackingButton.classList.add("is-stop");
+  locationState.textContent = "Waiting for a GPS fix…";
+  setStatus("SEARCHING FOR GPS", "is-searching");
+  setMapMessage("Waiting for a GPS signal…");
+  watchId = navigator.geolocation.watchPosition(onPosition, onLocationError, {
+    enableHighAccuracy: true,
+    maximumAge: 1000,
+    timeout: 20000,
+  });
+}
+
+function initializeMap() {
+  if (!window.L) {
+    setMapMessage(
+      "Map library could not load. Check your internet connection.",
+    );
+    return;
+  }
+
+  map = L.map("map", { zoomControl: false }).setView(
+    DEFAULT_MAP_VIEW,
+    DEFAULT_MAP_ZOOM,
+  );
+  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    maxZoom: 19,
+    attribution:
+      '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+  }).addTo(map);
+  L.control.zoom({ position: "topleft" }).addTo(map);
+  requestAnimationFrame(() => map.invalidateSize());
+}
+
+trackingButton.addEventListener("click", () => {
+  if (watchId !== null) {
+    stopTracking();
+    return;
+  }
+  startTracking();
+});
+
+recenterButton.addEventListener("click", () => {
+  if (map && currentLatLng)
+    map.setView(currentLatLng, Math.max(map.getZoom(), 16));
 });
 
 window.addEventListener("resize", () => {
-  if (isPlaying) moveTarget();
+  if (map) map.invalidateSize();
 });
+
+initializeMap();

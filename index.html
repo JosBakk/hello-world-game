@@ -3,98 +3,125 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="theme-color" content="#f3f8f2" />
-    <title>Hello, World! - Tap Game</title>
+    <meta name="theme-color" content="#f2f4ed" />
+    <title>Field / Live - Location and Speed</title>
+    <link
+      rel="stylesheet"
+      href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    />
     <link rel="stylesheet" href="styles.css" />
+    <script
+      src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+      defer
+    ></script>
     <script src="game.js" defer></script>
   </head>
   <body>
-    <main class="game-shell">
+    <div class="app-shell">
       <header class="topbar">
-        <a class="wordmark" href="." aria-label="Hello World game home">
-          <span class="wordmark-dot" aria-hidden="true"></span>
-          hello<span class="wordmark-period">.</span>
+        <a class="brand" href="." aria-label="Field Live home">
+          <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24">
+              <path d="M12 21s7-6.1 7-12a7 7 0 1 0-14 0c0 5.9 7 12 7 12Z" />
+              <circle cx="12" cy="9" r="2.3" />
+            </svg>
+          </span>
+          <span class="brand-copy">
+            <strong>FIELD <span>/</span> LIVE</strong>
+            <small>LOCATION INSTRUMENTS</small>
+          </span>
         </a>
-        <span class="edition">A tiny tap game</span>
+        <div class="tracking-status" aria-live="polite">
+          <span class="status-dot" id="status-dot"></span>
+          <span id="status-label">LOCATION OFF</span>
+        </div>
       </header>
 
-      <section class="game" aria-labelledby="game-title">
-        <div class="game-heading">
-          <p class="eyebrow">READY, PLAYER ONE?</p>
-          <h1 id="game-title">Hello,<br /><span>World!</span></h1>
-          <p class="game-prompt">Catch the bubble. Make the clock jealous.</p>
-        </div>
-
-        <div class="scoreboard" aria-label="Game statistics">
-          <div class="stat">
-            <span class="stat-label">SCORE</span>
-            <span class="stat-value" id="score">00</span>
+      <main class="dashboard">
+        <section class="map-panel" aria-label="Device location map">
+          <div
+            id="map"
+            role="application"
+            aria-label="Map showing this device's location"
+          ></div>
+          <div class="map-topline">
+            <div class="map-caption">
+              <span class="map-kicker">POSITION</span>
+              <strong id="coordinates">Waiting for location</strong>
+            </div>
+            <button
+              class="recenter-button"
+              id="recenter-button"
+              type="button"
+              aria-label="Center map on current location"
+              title="Center map on current location"
+              disabled
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <circle cx="12" cy="12" r="7" />
+                <circle cx="12" cy="12" r="2" />
+                <path d="M12 2v3m0 14v3M2 12h3m14 0h3" />
+              </svg>
+            </button>
           </div>
-          <div class="stat stat-time">
-            <span class="stat-label">TIME</span>
-            <span class="stat-value"
-              ><span id="time">20</span><span class="seconds">s</span></span
+          <div class="map-message" id="map-message" aria-live="polite">
+            <span class="map-message-mark" aria-hidden="true"></span>
+            <span id="map-message-text"
+              >Start tracking to show your position</span
             >
           </div>
-          <div class="stat">
-            <span class="stat-label">BEST</span>
-            <span class="stat-value" id="best">00</span>
-          </div>
-        </div>
+        </section>
 
-        <div class="playfield" id="playfield" aria-label="Game area">
-          <div class="field-decoration decoration-one" aria-hidden="true">
-            ✳
-          </div>
-          <div class="field-decoration decoration-two" aria-hidden="true">
-            ✦
-          </div>
-          <button
-            class="target"
-            id="target"
-            type="button"
-            aria-label="Start game"
+        <section class="readout-panel" aria-labelledby="speed-title">
+          <div
+            class="speed-gauge"
+            aria-live="polite"
+            aria-label="Current speed"
           >
-            <span class="target-spark" aria-hidden="true">✳</span>
-            <span class="target-copy" id="target-copy"
-              >Tap to<br />say hello</span
-            >
-            <span class="target-tail" aria-hidden="true"></span>
-          </button>
-          <p class="field-message" id="field-message" aria-live="polite">
-            Your very important mission awaits.
-          </p>
-        </div>
+            <div class="gauge-ring" id="gauge-ring">
+              <div class="gauge-center">
+                <span class="speed-value" id="speed-value">--</span>
+                <span class="speed-unit">KM/H</span>
+              </div>
+            </div>
+          </div>
 
-        <div class="game-footer">
-          <span class="round-note"
-            ><span class="round-dot" aria-hidden="true"></span>20 SECOND
-            ROUND</span
-          >
-          <button
-            class="sound-button"
-            id="sound-toggle"
-            type="button"
-            aria-label="Turn sound on"
-            aria-pressed="false"
-            title="Turn sound on"
-          >
-            <svg class="sound-icon" viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M4 10v4h4l5 4V6l-5 4H4Z" />
-              <path
-                class="sound-wave"
-                d="M16 9a5 5 0 0 1 0 6m2-9a8 8 0 0 1 0 12"
-              />
-              <path class="sound-slash" d="m16 9 5 6m0-6-5 6" />
-            </svg>
-          </button>
-        </div>
-      </section>
+          <div class="readout-content">
+            <p class="eyebrow">LIVE INSTRUMENTS</p>
+            <h1 id="speed-title">Current speed</h1>
+            <p class="location-state" id="location-state">
+              Location access is off.
+            </p>
+
+            <div class="metrics">
+              <div class="metric-row">
+                <span>GPS ACCURACY</span>
+                <strong id="accuracy-value">--</strong>
+              </div>
+              <div class="metric-row">
+                <span>LAST FIX</span>
+                <strong id="fix-time">--</strong>
+              </div>
+            </div>
+
+            <button class="tracking-button" id="tracking-button" type="button">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M12 21s7-6.1 7-12a7 7 0 1 0-14 0c0 5.9 7 12 7 12Z" />
+                <circle cx="12" cy="9" r="2.3" />
+              </svg>
+              <span id="tracking-button-label">Start tracking</span>
+            </button>
+            <p class="privacy-note">
+              No location history is saved. Map tiles load from OpenStreetMap.
+            </p>
+          </div>
+        </section>
+      </main>
 
       <footer class="page-footer">
-        MADE FOR A LITTLE FUN <span aria-hidden="true">·</span> NO BIG WORLD
-        PROBLEMS
+        <span>FIELD / LIVE</span>
+        <span>MAP DATA © OPENSTREETMAP CONTRIBUTORS</span>
       </footer>
-    </main>
+    </div>
   </body>
 </html>
