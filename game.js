@@ -1,6 +1,8 @@
 const MAX_GAUGE_SPEED = 160;
 const DEFAULT_MAP_VIEW = [20, 0];
 const DEFAULT_MAP_ZOOM = 2;
+const PACE_SECTION_SECONDS = 30;
+const PACE_SECTION_SPEED_LIMITS = [3, 6, 9, 12, 15];
 
 const trackingButton = document.querySelector("#tracking-button");
 const trackingButtonLabel = document.querySelector("#tracking-button-label");
@@ -15,6 +17,8 @@ const fixTimeDisplay = document.querySelector("#fix-time");
 const speedDisplay = document.querySelector("#speed-value");
 const gaugeRing = document.querySelector("#gauge-ring");
 const recenterButton = document.querySelector("#recenter-button");
+const paceState = document.querySelector("#pace-state");
+const paceAudio = new Audio("media/Pace-Builder.mp3");
 
 let map;
 let locationMarker;
@@ -23,6 +27,57 @@ let watchId = null;
 let previousFix = null;
 let smoothedSpeed = null;
 let currentLatLng = null;
+let currentPaceSection = 0;
+let paceAudioUnavailable = false;
+
+paceAudio.preload = "auto";
+paceAudio.addEventListener("timeupdate", () => {
+  const sectionStart = currentPaceSection * PACE_SECTION_SECONDS;
+  if (paceAudio.currentTime >= sectionStart + PACE_SECTION_SECONDS) {
+    paceAudio.currentTime = sectionStart;
+  }
+});
+paceAudio.addEventListener("error", () => {
+  paceAudioUnavailable = true;
+  paceState.textContent = "AUDIO UNAVAILABLE";
+});
+
+function setPaceSection(sectionIndex) {
+  if (sectionIndex === currentPaceSection) return;
+
+  currentPaceSection = sectionIndex;
+  paceAudio.currentTime = sectionIndex * PACE_SECTION_SECONDS;
+  if (!paceAudioUnavailable) {
+    const lowerLimit = sectionIndex === 0
+      ? "0"
+      : String(PACE_SECTION_SPEED_LIMITS[sectionIndex - 1]);
+    const upperLimit = PACE_SECTION_SPEED_LIMITS[sectionIndex];
+    const speedRange = upperLimit
+      ? `${lowerLimit}–${upperLimit} KM/H`
+      : `${lowerLimit}+ KM/H`;
+    paceState.textContent = `SECTION ${sectionIndex + 1} · ${speedRange}`;
+  }
+}
+
+function updatePaceSection(speedKmh) {
+  const sectionIndex = PACE_SECTION_SPEED_LIMITS.findIndex(
+    (limit) => speedKmh < limit,
+  );
+  setPaceSection(
+    sectionIndex === -1 ? PACE_SECTION_SPEED_LIMITS.length : sectionIndex,
+  );
+}
+
+function startPaceAudio() {
+  paceAudioUnavailable = false;
+  currentPaceSection = 0;
+  paceAudio.currentTime = 0;
+  paceState.textContent = "SECTION 1 · 0–3 KM/H";
+  paceAudio.play().catch(() => {
+    paceAudioUnavailable = true;
+    paceState.textContent = "AUDIO UNAVAILABLE";
+  });
+}
 
 function setStatus(label, state = "") {
   statusLabel.textContent = label;
@@ -83,6 +138,7 @@ function updateSpeed(speedMetersPerSecond) {
   const progress = Math.min(speedKmh / MAX_GAUGE_SPEED, 1) * 280;
   speedDisplay.textContent = String(speedKmh);
   gaugeRing.style.setProperty("--speed-progress", `${progress}deg`);
+  updatePaceSection(smoothedSpeed * 3.6);
 }
 
 function onPosition(position) {
@@ -151,8 +207,14 @@ function stopTracking({
   trackingButton.classList.remove("is-stop");
   speedDisplay.textContent = "--";
   gaugeRing.style.setProperty("--speed-progress", "0deg");
+  paceAudio.pause();
+  paceAudio.currentTime = 0;
   smoothedSpeed = null;
   previousFix = null;
+  currentPaceSection = 0;
+  paceState.textContent = paceAudioUnavailable
+    ? "AUDIO UNAVAILABLE"
+    : "PAUSED · SECTION 1";
   locationState.textContent = message;
   setStatus(status);
   setMapMessage(
@@ -202,6 +264,7 @@ function startTracking() {
   trackingButtonLabel.textContent = "Stop tracking";
   trackingButton.classList.add("is-stop");
   locationState.textContent = "Waiting for a GPS fix…";
+  startPaceAudio();
   setStatus("SEARCHING FOR GPS", "is-searching");
   setMapMessage("Waiting for a GPS signal…");
   watchId = navigator.geolocation.watchPosition(onPosition, onLocationError, {
