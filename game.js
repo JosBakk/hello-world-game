@@ -15,12 +15,14 @@ const coordinatesDisplay = document.querySelector("#coordinates");
 const accuracyDisplay = document.querySelector("#accuracy-value");
 const fixTimeDisplay = document.querySelector("#fix-time");
 const speedDisplay = document.querySelector("#speed-value");
+const speedGauge = document.querySelector(".speed-gauge");
 const gaugeRing = document.querySelector("#gauge-ring");
 const recenterButton = document.querySelector("#recenter-button");
 const paceState = document.querySelector("#pace-state");
 const debugSpeedInput = document.querySelector("#debug-speed-input");
 const debugButton = document.querySelector("#debug-button");
 const debugStatus = document.querySelector("#debug-status");
+const appVersion = document.querySelector("#app-version");
 const paceAudio = new Audio("media/Pace-Builder.mp3");
 
 let map;
@@ -144,6 +146,7 @@ function getSpeedMetersPerSecond(position) {
 function updateSpeed(speedMetersPerSecond, smooth = true) {
   if (!Number.isFinite(speedMetersPerSecond)) {
     speedDisplay.textContent = "--";
+    speedGauge.setAttribute("aria-label", "Current speed unavailable");
     gaugeRing.style.setProperty("--speed-progress", "0deg");
     return;
   }
@@ -153,28 +156,32 @@ function updateSpeed(speedMetersPerSecond, smooth = true) {
       ? speedMetersPerSecond
       : smoothedSpeed * 0.65 + speedMetersPerSecond * 0.35
     : speedMetersPerSecond;
-  const speedKmh = Math.round(smoothedSpeed * 3.6);
+  const speedKmh = smoothedSpeed * 3.6;
   const progress = Math.min(speedKmh / MAX_GAUGE_SPEED, 1) * 280;
-  speedDisplay.textContent = String(speedKmh);
+  speedDisplay.textContent = speedKmh.toFixed(1);
+  speedGauge.setAttribute(
+    "aria-label",
+    `Current speed ${speedKmh.toFixed(1)} kilometers per hour`,
+  );
   gaugeRing.style.setProperty("--speed-progress", `${progress}deg`);
-  updatePaceSection(smoothedSpeed * 3.6);
+  updatePaceSection(speedKmh);
 }
 
-function getDebugSpeedMetersPerSecond() {
+function getDebugSpeedKmh() {
   const speed = debugSpeedInput.valueAsNumber;
   return Number.isFinite(speed) && speed >= 0 ? speed : null;
 }
 
 function applyDebugSpeed() {
-  const speed = getDebugSpeedMetersPerSecond();
-  if (speed === null) {
+  const speedKmh = getDebugSpeedKmh();
+  if (speedKmh === null) {
     updateSpeed(null);
     debugStatus.textContent = "Enter a valid speed of 0 or greater.";
     return;
   }
 
-  updateSpeed(speed, false);
-  debugStatus.textContent = `Debug speed active: ${speed.toFixed(1)} m/s`;
+  updateSpeed(speedKmh / 3.6, false);
+  debugStatus.textContent = `Debug speed active: ${speedKmh.toFixed(1)} km/h`;
 }
 
 function stopPaceAudio() {
@@ -344,6 +351,38 @@ function initializeMap() {
   requestAnimationFrame(() => map.invalidateSize());
 }
 
+async function updateAppVersion() {
+  try {
+    const response = await fetch(
+      "https://api.github.com/repos/JosBakk/hello-world-game/commits?sha=main&per_page=1",
+      { headers: { Accept: "application/vnd.github+json" } },
+    );
+    if (!response.ok) {
+      throw new Error(`GitHub returned HTTP ${response.status}`);
+    }
+
+    const commits = await response.json();
+    if (!Array.isArray(commits)) {
+      throw new Error("GitHub returned an invalid commit list");
+    }
+
+    const lastPageLink = response.headers
+      .get("Link")
+      ?.match(/<([^>]+)>;\s*rel="last"/);
+    const version = lastPageLink
+      ? Number(new URL(lastPageLink[1]).searchParams.get("page"))
+      : commits.length;
+    if (!Number.isSafeInteger(version) || version < 0) {
+      throw new Error("GitHub returned an invalid commit count");
+    }
+
+    appVersion.textContent = `VERSION ${version}`;
+  } catch (error) {
+    appVersion.textContent = "VERSION UNAVAILABLE";
+    console.error("Could not load the app version from GitHub.", error);
+  }
+}
+
 function toggleDebugMode() {
   if (debugModeActive) {
     debugModeActive = false;
@@ -362,7 +401,7 @@ function toggleDebugMode() {
     return;
   }
 
-  if (getDebugSpeedMetersPerSecond() === null) {
+  if (getDebugSpeedKmh() === null) {
     debugStatus.textContent = "Enter a valid speed of 0 or greater.";
     debugSpeedInput.focus();
     return;
@@ -398,3 +437,4 @@ window.addEventListener("resize", () => {
 });
 
 initializeMap();
+updateAppVersion();

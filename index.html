@@ -76,7 +76,7 @@
           <div
             class="speed-gauge"
             aria-live="polite"
-            aria-label="Current speed"
+            aria-label="Current speed unavailable"
           >
             <div class="gauge-ring" id="gauge-ring">
               <div class="gauge-center">
@@ -109,7 +109,7 @@
             </div>
 
             <div class="debug-controls">
-              <label for="debug-speed-input">TEST SPEED (M/S)</label>
+              <label for="debug-speed-input">TEST SPEED (KM/H)</label>
               <div class="debug-control-row">
                 <input
                   id="debug-speed-input"
@@ -151,6 +151,7 @@
       <footer class="page-footer">
         <span>FIELD / LIVE</span>
         <span>MAP DATA © OPENSTREETMAP CONTRIBUTORS</span>
+        <span id="app-version" aria-live="polite">VERSION CHECKING</span>
       </footer>
     </div>
   </body>

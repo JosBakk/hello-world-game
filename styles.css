@@ -489,8 +489,11 @@ h1 {
 
 .page-footer {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   justify-content: space-between;
   gap: 12px;
+  row-gap: 6px;
   padding-top: 15px;
   color: #7b8980;
   font-size: 8px;
